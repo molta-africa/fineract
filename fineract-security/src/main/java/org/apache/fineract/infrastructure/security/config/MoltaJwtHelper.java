@@ -23,16 +23,22 @@ import com.auth0.jwt.JWT;
 import com.auth0.jwt.JWTCreator;
 import com.auth0.jwt.algorithms.Algorithm;
 import com.auth0.jwt.interfaces.DecodedJWT;
+import com.google.common.hash.Hashing;
+import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
@@ -43,11 +49,22 @@ import java.util.Map;
 @ConditionalOnProperty("fineract.security.oauth.custom.enabled")
 public class MoltaJwtHelper {
 
+    private static final int MINIMUM_REFRESH_SECRET_BYTES = 32;
+
     private final RSAPrivateKey privateKey;
     private final RSAPublicKey publicKey;
 
-    @Value("${molta.jwt.hour.duration}")
-    private int jwtHourDuration;
+    @Value("${molta.jwt.minute.duration}")
+    private int jwtMinuteDuration;
+
+    @Value("${molta.jwt.refresh.secret}")
+    private String refreshSecret;
+
+    @Value("${molta.jwt.refresh.day.duration}")
+    private int refreshDayDuration;
+
+    @Value("${molta.jwt.refresh.password.fingerprint.claim}")
+    private String passwordFingerprintClaim;
 
     private final JWT jwt;
 
@@ -57,10 +74,54 @@ public class MoltaJwtHelper {
         this.jwt = jwt;
     }
 
+    @PostConstruct
+    public void validateRefreshSecret() {
+        if (!isRefreshEnabled()) {
+            log.warn("Refresh tokens are disabled because molta.jwt.refresh.secret is not set");
+            return;
+        }
+        if (refreshSecret.getBytes(StandardCharsets.UTF_8).length < MINIMUM_REFRESH_SECRET_BYTES) {
+            throw new IllegalArgumentException("molta.jwt.refresh.secret must be at least " + MINIMUM_REFRESH_SECRET_BYTES + " bytes");
+        }
+    }
+
+    public boolean isRefreshEnabled() {
+        return StringUtils.isNotBlank(refreshSecret);
+    }
+
+    public String createRefreshToken(String subject, String passwordHash) {
+        Instant now = Instant.now();
+        return JWT.create()
+                .withSubject(subject)
+                .withClaim(passwordFingerprintClaim, fingerprint(passwordHash))
+                .withIssuedAt(now)
+                .withExpiresAt(now.plus(refreshDayDuration, ChronoUnit.DAYS))
+                .sign(Algorithm.HMAC256(refreshSecret));
+    }
+
+    public DecodedJWT verifyRefreshToken(String refreshToken) {
+        return JWT.require(Algorithm.HMAC256(refreshSecret))
+                .withClaimPresence(passwordFingerprintClaim)
+                .build()
+                .verify(refreshToken);
+    }
+
+    public boolean isIssuedForPassword(DecodedJWT refreshToken, String passwordHash) {
+        String issuedFingerprint = refreshToken.getClaim(passwordFingerprintClaim).asString();
+        return MessageDigest.isEqual(issuedFingerprint.getBytes(StandardCharsets.UTF_8),
+                fingerprint(passwordHash).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private String fingerprint(String passwordHash) {
+        return Hashing.hmacSha256(refreshSecret.getBytes(StandardCharsets.UTF_8))
+                .hashString(passwordHash, StandardCharsets.UTF_8)
+                .toString();
+    }
+
     public String createJwtForClaims(String subject, Map<String, Object> claims) {
         Calendar calendar = Calendar.getInstance();
         calendar.setTimeInMillis(Instant.now().toEpochMilli());
-        calendar.add(Calendar.HOUR, jwtHourDuration);
+        calendar.add(Calendar.MINUTE, jwtMinuteDuration);
 
         JWTCreator.Builder jwtBuilder = JWT.create().withSubject(subject);
         for (Map.Entry<String, Object> entry : claims.entrySet()) {

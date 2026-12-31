@@ -41,6 +41,8 @@ public class CustomAuthenticatedUserData {
     @SuppressWarnings("unused")
     private String bearerToken;
     @SuppressWarnings("unused")
+    private String refreshToken;
+    @SuppressWarnings("unused")
     private boolean authenticated;
     @SuppressWarnings("unused")
     private Long officeId;
