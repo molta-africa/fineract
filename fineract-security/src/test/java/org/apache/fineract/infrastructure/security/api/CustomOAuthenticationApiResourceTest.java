@@ -86,7 +86,7 @@ class CustomOAuthenticationApiResourceTest {
         KeyPair keyPair = generator.generateKeyPair();
         publicKey = (RSAPublicKey) keyPair.getPublic();
         jwtHelper = new MoltaJwtHelper((RSAPrivateKey) keyPair.getPrivate(), publicKey, new JWT());
-        ReflectionTestUtils.setField(jwtHelper, "jwtHourDuration", 1);
+        ReflectionTestUtils.setField(jwtHelper, "jwtMinuteDuration", 10);
         ReflectionTestUtils.setField(jwtHelper, "refreshDayDuration", 7);
         ReflectionTestUtils.setField(jwtHelper, "refreshSecret", SECRET);
         ReflectionTestUtils.setField(jwtHelper, "passwordFingerprintClaim", PASSWORD_FINGERPRINT_CLAIM);
@@ -116,6 +116,15 @@ class CustomOAuthenticationApiResourceTest {
         assertNotNull(response.getBearerToken());
         Instant expiry = JWT.decode(response.getRefreshToken()).getExpiresAtAsInstant();
         assertEquals(7, Duration.between(Instant.now(), expiry.plusSeconds(60)).toDays());
+    }
+
+    @Test
+    void loginIssuesAccessTokenThatLastsTenMinutes() {
+        resource.authenticate(CREDENTIALS, false);
+
+        CustomAuthenticatedUserData response = serializedResponse();
+        Instant expiry = JWT.decode(response.getBearerToken()).getExpiresAtAsInstant();
+        assertEquals(10, Duration.between(Instant.now(), expiry.plusSeconds(30)).toMinutes());
     }
 
     @Test

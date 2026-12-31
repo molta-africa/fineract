@@ -54,8 +54,8 @@ public class MoltaJwtHelper {
     private final RSAPrivateKey privateKey;
     private final RSAPublicKey publicKey;
 
-    @Value("${molta.jwt.hour.duration}")
-    private int jwtHourDuration;
+    @Value("${molta.jwt.minute.duration}")
+    private int jwtMinuteDuration;
 
     @Value("${molta.jwt.refresh.secret}")
     private String refreshSecret;
@@ -121,7 +121,7 @@ public class MoltaJwtHelper {
     public String createJwtForClaims(String subject, Map<String, Object> claims) {
         Calendar calendar = Calendar.getInstance();
         calendar.setTimeInMillis(Instant.now().toEpochMilli());
-        calendar.add(Calendar.HOUR, jwtHourDuration);
+        calendar.add(Calendar.MINUTE, jwtMinuteDuration);
 
         JWTCreator.Builder jwtBuilder = JWT.create().withSubject(subject);
         for (Map.Entry<String, Object> entry : claims.entrySet()) {
